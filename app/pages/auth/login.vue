@@ -295,10 +295,12 @@ const isResending = ref(false)
 const resendCountdown = ref(0)
 let resendCountdownInterval: ReturnType<typeof setInterval> | null = null
 const errorMessage = ref('')
+const loginRetryCountdown = ref(0)
+let loginRetryCountdownInterval: ReturnType<typeof setInterval> | null = null
 
 const isSignInDisabled = computed(() => {
     const emailPattern = /^\S+@\S+\.\S+$/
-    return !emailPattern.test(loginData.value.email.trim()) || loginData.value.password.length < 6
+    return !emailPattern.test(loginData.value.email.trim()) || loginData.value.password.length < 6 || loginRetryCountdown.value > 0
 })
 
 const isSendOTPDisabled = computed(() => resetEmail.value.trim().length === 0)
@@ -333,6 +335,34 @@ const startResendCountdown = (seconds: number) => {
     }, 1000)
 }
 
+const startLoginRetryCountdown = (seconds: number) => {
+    if (loginRetryCountdownInterval) {
+        clearInterval(loginRetryCountdownInterval)
+    }
+    loginRetryCountdown.value = seconds
+
+    loginRetryCountdownInterval = setInterval(() => {
+        loginRetryCountdown.value -= 1
+
+        // Update error message with current countdown
+        if (loginRetryCountdown.value > 0) {
+            errorMessage.value = `Too many login attempts. Please try again in ${formatCountdown(loginRetryCountdown.value)}.`
+        }
+
+        if (loginRetryCountdown.value <= 0 && loginRetryCountdownInterval) {
+            clearInterval(loginRetryCountdownInterval)
+            loginRetryCountdownInterval = null
+            errorMessage.value = ''
+        }
+    }, 1000)
+}
+
+const formatCountdown = (seconds: number): string => {
+    const minutes = Math.floor(seconds / 60)
+    const remainingSeconds = seconds % 60
+    return `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`
+}
+
 const handleSignIn = async () => {
     try {
         isLoading.value = true
@@ -342,6 +372,7 @@ const handleSignIn = async () => {
         const response = await useApi().fetchPost<{
             status: string
             message: string
+            retry_after?: number
             data: {
                 id: string
                 first_name: string
@@ -369,13 +400,22 @@ const handleSignIn = async () => {
     } catch (error: any) {
         console.error('Login error:', error)
         const message = error.data?.message || ''
+        const retryAfter = error.data?.retry_after
+
         if (message === 'Account not verified') {
             const userInfoStore = useUserInfoStore()
             userInfoStore.loginEmail = loginData.value.email
             navigateTo('/auth/register')
             return
         }
-        errorMessage.value = message || 'Invalid email or password. Please try again.'
+
+        // Check if rate-limited
+        if (retryAfter && typeof retryAfter === 'number') {
+            startLoginRetryCountdown(retryAfter)
+            errorMessage.value = `${message} Please try again in ${formatCountdown(retryAfter)}.`
+        } else {
+            errorMessage.value = message || 'Invalid email or password. Please try again.'
+        }
     } finally {
         isLoading.value = false
     }
@@ -560,6 +600,9 @@ const handleResetPassword = async () => {
 onBeforeUnmount(() => {
     if (resendCountdownInterval) {
         clearInterval(resendCountdownInterval)
+    }
+    if (loginRetryCountdownInterval) {
+        clearInterval(loginRetryCountdownInterval)
     }
 })
 </script>
