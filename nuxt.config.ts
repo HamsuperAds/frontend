@@ -60,4 +60,15 @@ export default defineNuxtConfig({
   googleSignIn: {
     clientId: process.env.GOOGLE_CLIENT_ID,
   },
+  app: {
+    head: {
+      script: [
+        {
+          src: "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4335703840024467",
+          async: true,
+          crossorigin: "anonymous",
+        },
+      ],
+    },
+  },
 });
